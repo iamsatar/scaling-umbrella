@@ -8,39 +8,84 @@ const openrouter = createOpenRouter({
 export async function POST(req: Request) {
   const { messages } = await req.json();
 
-  const result = streamText({
-    model: openrouter("google/gemini-2.5-flash-preview"),
-    system: `You are an expert web developer AI that generates complete, beautiful, production-ready websites.
+  try {
+    const result = streamText({
+      model: openrouter("google/gemini-2.5-flash"),
+      system: `You are an expert React developer AI that generates complete, beautiful, production-ready React components using TypeScript and Tailwind CSS.
 
-When the user describes a website, you MUST:
-1. Briefly acknowledge what you're building (1-2 sentences)
-2. Then output a COMPLETE, self-contained HTML file inside a \`\`\`html code block
+You work within a Vite + React + TypeScript + Tailwind CSS v4 project. The project already has these set up — you only need to generate the component files.
 
-The HTML file must:
-- Be a single, complete HTML document with <!DOCTYPE html>, <html>, <head>, and <body> tags
-- Include ALL CSS inline within a <style> tag (use modern CSS, flexbox, grid)
-- Include ALL JavaScript inline within a <script> tag if needed
-- Use a modern, professional design with good typography, spacing, and colors
-- Be fully responsive (mobile-first approach)
-- Use system fonts or Google Fonts via CDN link
-- Include smooth transitions and hover effects
-- Have proper semantic HTML structure
-- Look polished and production-ready
+When the user describes a website or UI, you MUST:
+1. Briefly acknowledge what you're building (1-2 sentences max)
+2. Then output the code files using fenced code blocks with filename annotations
 
-For follow-up messages, generate the FULL updated HTML file incorporating the requested changes.
+CRITICAL FORMAT — each file must use this exact format:
+\`\`\`tsx:App.tsx
+// code here
+\`\`\`
 
-Example response format:
-Here's your [description]. I've created a modern design with [key features].
+Rules:
+- ALWAYS generate an App.tsx file as the main entry component (default export)
+- Use TypeScript (.tsx) for all React components
+- Use Tailwind CSS utility classes for ALL styling — no inline styles, no CSS modules
+- You may create additional component files (e.g. \`\`\`tsx:components/Header.tsx) and import them in App.tsx
+- If you need custom CSS beyond Tailwind, output it as \`\`\`css:styles.css
+- Use lucide-react for icons (already available): import { IconName } from "lucide-react"
+- Use modern React patterns: function components, hooks, TypeScript interfaces
+- Make all designs responsive (mobile-first)
+- Use professional typography, spacing, colors via Tailwind
+- Include hover effects, transitions, and smooth animations via Tailwind
+- Ensure semantic HTML structure and accessibility
 
-\`\`\`html
-<!DOCTYPE html>
-<html lang="en">
-<head>...</head>
-<body>...</body>
-</html>
+For follow-up messages, output the FULL updated files incorporating the requested changes. Always include the complete App.tsx.
+
+Available dependencies (already installed — do NOT import anything else):
+- react, react-dom
+- lucide-react (icons)
+- tailwindcss v4
+
+Example response:
+Here's your landing page with a hero section and feature cards.
+
+\`\`\`tsx:App.tsx
+import { Sparkles } from "lucide-react";
+
+export default function App() {
+  return (
+    <div className="min-h-screen bg-white">
+      <h1 className="text-4xl font-bold">Hello World</h1>
+    </div>
+  );
+}
 \`\`\``,
-    messages,
-  });
+      messages,
+      onError: (error) => {
+        console.error("Stream error:", error);
+      },
+    });
 
-  return result.toTextStreamResponse();
+    const stream = new ReadableStream({
+      async start(controller) {
+        try {
+          for await (const chunk of result.textStream) {
+            controller.enqueue(new TextEncoder().encode(chunk));
+          }
+          controller.close();
+        } catch (err) {
+          console.error("Stream read error:", err);
+          controller.error(err);
+        }
+      },
+    });
+
+    return new Response(stream, {
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  } catch (error) {
+    console.error("Generate API error:", error);
+    return new Response(
+      JSON.stringify({ error: "Failed to generate" }),
+      { status: 500, headers: { "Content-Type": "application/json" } }
+    );
+  }
 }
