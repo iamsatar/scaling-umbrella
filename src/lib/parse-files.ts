@@ -22,15 +22,13 @@ interface ParsedFiles {
  * Regex to match completed code blocks with filename annotations.
  * Format: ```lang:filepath\n...code...\n```
  */
-const COMPLETE_BLOCK_RE =
-  /```(?:[a-z]+):([^\n]+)\n([\s\S]*?)```/g;
+const COMPLETE_BLOCK_RE = /```(?:[a-z]+):([^\n]+)\n([\s\S]*?)```/g;
 
 /**
  * Regex to match the start of an incomplete (still-streaming) code block.
  * This is the last block that hasn't been closed yet.
  */
-const PARTIAL_BLOCK_RE =
-  /```(?:[a-z]+):([^\n]+)\n([\s\S]*)$/;
+const PARTIAL_BLOCK_RE = /```(?:[a-z]+):([^\n]+)\n([\s\S]*)$/;
 
 /**
  * Parses the full AI response content (or partial streaming content)
@@ -53,7 +51,7 @@ export function parseFiles(content: string): ParsedFiles {
   // Remove all complete blocks first to avoid false matches
   const withoutComplete = content.replace(
     new RegExp(COMPLETE_BLOCK_RE.source, "g"),
-    ""
+    "",
   );
   const partialMatch = withoutComplete.match(PARTIAL_BLOCK_RE);
   if (partialMatch) {
