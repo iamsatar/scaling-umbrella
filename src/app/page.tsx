@@ -18,10 +18,16 @@ import {
   PromptInputTextarea,
 } from "@/components/ai-elements/prompt-input";
 import { Suggestion, Suggestions } from "@/components/ai-elements/suggestion";
-import { CodeBlock } from "@/components/ai-elements/code-block";
 import { cn } from "@/lib/utils";
+import { parseFiles } from "@/lib/parse-files";
+import { mergeTemplateFiles, DEFAULT_APP_CODE } from "@/lib/template";
 import { nanoid } from "nanoid";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
+import {
+  SandpackProvider,
+  SandpackPreview,
+  SandpackCodeEditor,
+} from "@codesandbox/sandpack-react";
 import {
   Code2Icon,
   EyeIcon,
@@ -30,6 +36,9 @@ import {
   CopyIcon,
   CheckIcon,
   RotateCcwIcon,
+  MonitorIcon,
+  TabletIcon,
+  SmartphoneIcon,
 } from "lucide-react";
 
 // ============================================================================
@@ -41,6 +50,14 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
 }
+
+type DeviceSize = "desktop" | "tablet" | "mobile";
+
+const DEVICE_WIDTHS: Record<DeviceSize, string> = {
+  desktop: "100%",
+  tablet: "768px",
+  mobile: "375px",
+};
 
 // ============================================================================
 // Suggestions
@@ -72,94 +89,6 @@ const SuggestionItem = memo(
 SuggestionItem.displayName = "SuggestionItem";
 
 // ============================================================================
-// Preview Panel
-// ============================================================================
-
-function PreviewPanel({ code }: { code: string }) {
-  const iframeRef = useRef<HTMLIFrameElement>(null);
-
-  useEffect(() => {
-    if (iframeRef.current && code) {
-      const doc = iframeRef.current.contentDocument;
-      if (doc) {
-        doc.open();
-        doc.write(code);
-        doc.close();
-      }
-    }
-  }, [code]);
-
-  if (!code) {
-    return (
-      <div className="flex size-full items-center justify-center text-muted-foreground">
-        <div className="text-center">
-          <SparklesIcon className="mx-auto mb-3 size-10 opacity-50" />
-          <p className="text-lg font-medium">No preview yet</p>
-          <p className="text-sm">Describe what you want to build</p>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <iframe
-      ref={iframeRef}
-      className="size-full border-0 bg-white"
-      title="Preview"
-      sandbox="allow-scripts"
-    />
-  );
-}
-
-// ============================================================================
-// Code Panel
-// ============================================================================
-
-function CodePanel({
-  code,
-  onCopy,
-  copied,
-}: {
-  code: string;
-  onCopy: () => void;
-  copied: boolean;
-}) {
-  if (!code) {
-    return (
-      <div className="flex size-full items-center justify-center text-muted-foreground">
-        <div className="text-center">
-          <Code2Icon className="mx-auto mb-3 size-10 opacity-50" />
-          <p className="text-lg font-medium">No code yet</p>
-          <p className="text-sm">Start a conversation to generate code</p>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="relative size-full overflow-auto">
-      <button
-        onClick={onCopy}
-        className="absolute right-3 top-3 z-10 flex items-center gap-1.5 rounded-md bg-secondary px-2.5 py-1.5 text-xs text-secondary-foreground transition-colors hover:bg-secondary/80"
-      >
-        {copied ? (
-          <CheckIcon className="size-3.5" />
-        ) : (
-          <CopyIcon className="size-3.5" />
-        )}
-        {copied ? "Copied" : "Copy"}
-      </button>
-      <CodeBlock
-        code={code}
-        language="html"
-        showLineNumbers
-        className="size-full rounded-none border-0 [&>div]:size-full"
-      />
-    </div>
-  );
-}
-
-// ============================================================================
 // Main Page
 // ============================================================================
 
@@ -171,24 +100,38 @@ export default function Home() {
     "ready"
   );
 
-  // Generated code
-  const [generatedCode, setGeneratedCode] = useState("");
+  // Generated files from AI
+  const [generatedFiles, setGeneratedFiles] = useState<
+    Record<string, string>
+  >({});
 
   // Panel toggle: "preview" | "code"
   const [activePanel, setActivePanel] = useState<"preview" | "code">(
     "preview"
   );
 
+  // Device size for responsive preview
+  const [deviceSize, setDeviceSize] = useState<DeviceSize>("desktop");
+
   // Copy state
   const [copied, setCopied] = useState(false);
 
+  // Merge generated files with base template for Sandpack
+  const sandpackFiles = useMemo(
+    () => mergeTemplateFiles(generatedFiles),
+    [generatedFiles]
+  );
+
+  const hasGeneratedCode = Object.keys(generatedFiles).length > 0;
+
   const handleCopy = useCallback(() => {
-    if (generatedCode) {
-      navigator.clipboard.writeText(generatedCode);
+    const appCode = generatedFiles["/App.tsx"] || generatedFiles["App.tsx"];
+    if (appCode) {
+      navigator.clipboard.writeText(appCode);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
-  }, [generatedCode]);
+  }, [generatedFiles]);
 
   // Handle sending a message
   const handleSend = useCallback(
@@ -249,31 +192,18 @@ export default function Home() {
             )
           );
 
-          // Extract code from the streaming content
-          const codeMatch = fullContent.match(
-            /```html\n([\s\S]*?)```/
-          );
-          if (codeMatch) {
-            setGeneratedCode(codeMatch[1]);
+          // Parse files from streaming content
+          const parsed = parseFiles(fullContent);
+          if (Object.keys(parsed.files).length > 0) {
+            setGeneratedFiles(parsed.files);
             setActivePanel("preview");
-          } else {
-            // Check if we're still inside an unclosed code block
-            const partialMatch = fullContent.match(
-              /```html\n([\s\S]*)$/
-            );
-            if (partialMatch) {
-              setGeneratedCode(partialMatch[1]);
-              setActivePanel("preview");
-            }
           }
         }
 
-        // Final code extraction
-        const finalCodeMatch = fullContent.match(
-          /```html\n([\s\S]*?)```/
-        );
-        if (finalCodeMatch) {
-          setGeneratedCode(finalCodeMatch[1]);
+        // Final parse
+        const finalParsed = parseFiles(fullContent);
+        if (Object.keys(finalParsed.files).length > 0) {
+          setGeneratedFiles(finalParsed.files);
         }
       } catch {
         setMessages((prev) =>
@@ -282,7 +212,7 @@ export default function Home() {
               ? {
                   ...m,
                   content:
-                    "Sorry, there was an error generating your website. Please try again.",
+                    "Sorry, there was an error generating your code. Please try again.",
                 }
               : m
           )
@@ -304,21 +234,25 @@ export default function Home() {
   );
 
   const handleDownload = useCallback(() => {
-    if (!generatedCode) return;
-    const blob = new Blob([generatedCode], { type: "text/html" });
+    if (!hasGeneratedCode) return;
+    // Download App.tsx as the primary file
+    const appCode =
+      generatedFiles["/App.tsx"] || generatedFiles["App.tsx"] || "";
+    const blob = new Blob([appCode], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "index.html";
+    a.download = "App.tsx";
     a.click();
     URL.revokeObjectURL(url);
-  }, [generatedCode]);
+  }, [generatedFiles, hasGeneratedCode]);
 
   const handleReset = useCallback(() => {
     setMessages([]);
-    setGeneratedCode("");
+    setGeneratedFiles({});
     setInputText("");
     setActivePanel("preview");
+    setDeviceSize("desktop");
   }, []);
 
   return (
@@ -427,36 +361,80 @@ export default function Home() {
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Toolbar */}
         <div className="flex h-14 items-center justify-between border-b px-4">
-          {/* Toggle */}
-          <div className="flex items-center rounded-lg bg-secondary p-1">
-            <button
-              onClick={() => setActivePanel("preview")}
-              className={cn(
-                "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                activePanel === "preview"
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <EyeIcon className="size-4" />
-              Preview
-            </button>
-            <button
-              onClick={() => setActivePanel("code")}
-              className={cn(
-                "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                activePanel === "code"
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <Code2Icon className="size-4" />
-              Code
-            </button>
+          <div className="flex items-center gap-3">
+            {/* Preview / Code Toggle */}
+            <div className="flex items-center rounded-lg bg-secondary p-1">
+              <button
+                onClick={() => setActivePanel("preview")}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                  activePanel === "preview"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <EyeIcon className="size-4" />
+                Preview
+              </button>
+              <button
+                onClick={() => setActivePanel("code")}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                  activePanel === "code"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Code2Icon className="size-4" />
+                Code
+              </button>
+            </div>
+
+            {/* Device Size Toggle (only when preview is active) */}
+            {activePanel === "preview" && (
+              <div className="flex items-center gap-0.5">
+                <button
+                  onClick={() => setDeviceSize("desktop")}
+                  className={cn(
+                    "rounded-md p-1.5 transition-colors",
+                    deviceSize === "desktop"
+                      ? "bg-secondary text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Desktop"
+                >
+                  <MonitorIcon className="size-4" />
+                </button>
+                <button
+                  onClick={() => setDeviceSize("tablet")}
+                  className={cn(
+                    "rounded-md p-1.5 transition-colors",
+                    deviceSize === "tablet"
+                      ? "bg-secondary text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Tablet"
+                >
+                  <TabletIcon className="size-4" />
+                </button>
+                <button
+                  onClick={() => setDeviceSize("mobile")}
+                  className={cn(
+                    "rounded-md p-1.5 transition-colors",
+                    deviceSize === "mobile"
+                      ? "bg-secondary text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Mobile"
+                >
+                  <SmartphoneIcon className="size-4" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Actions */}
-          {generatedCode && (
+          {hasGeneratedCode && (
             <div className="flex items-center gap-1">
               <button
                 onClick={handleCopy}
@@ -482,14 +460,56 @@ export default function Home() {
 
         {/* Content */}
         <div className="flex-1 overflow-hidden">
-          {activePanel === "preview" ? (
-            <PreviewPanel code={generatedCode} />
+          {!hasGeneratedCode ? (
+            <div className="flex size-full items-center justify-center text-muted-foreground">
+              <div className="text-center">
+                <SparklesIcon className="mx-auto mb-3 size-10 opacity-50" />
+                <p className="text-lg font-medium">No preview yet</p>
+                <p className="text-sm">Describe what you want to build</p>
+              </div>
+            </div>
           ) : (
-            <CodePanel
-              code={generatedCode}
-              onCopy={handleCopy}
-              copied={copied}
-            />
+            <SandpackProvider
+              template="vite-react-ts"
+              files={sandpackFiles}
+              theme="dark"
+              options={{
+                activeFile: "/App.tsx",
+                visibleFiles: Object.keys(generatedFiles).map((p) =>
+                  p.startsWith("/") ? p : `/${p}`
+                ),
+              }}
+            >
+              <div className="flex size-full flex-col">
+                {activePanel === "preview" ? (
+                  <div className="flex flex-1 items-start justify-center overflow-auto bg-muted/30 p-4">
+                    <div
+                      className={cn(
+                        "h-full overflow-hidden rounded-lg border bg-white shadow-sm transition-all duration-300",
+                        deviceSize === "desktop" && "w-full",
+                        deviceSize !== "desktop" && "mx-auto"
+                      )}
+                      style={{
+                        maxWidth: DEVICE_WIDTHS[deviceSize],
+                      }}
+                    >
+                      <SandpackPreview
+                        showOpenInCodeSandbox={false}
+                        showRefreshButton
+                        style={{ height: "100%" }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <SandpackCodeEditor
+                    showLineNumbers
+                    showTabs
+                    style={{ height: "100%" }}
+                    readOnly
+                  />
+                )}
+              </div>
+            </SandpackProvider>
           )}
         </div>
       </div>
