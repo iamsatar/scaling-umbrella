@@ -18,6 +18,11 @@ import {
   PromptInputTextarea,
 } from "@/components/ai-elements/prompt-input";
 import { Suggestion, Suggestions } from "@/components/ai-elements/suggestion";
+import {
+  FileTree,
+  FileTreeFile,
+  FileTreeFolder,
+} from "@/components/ai-elements/file-tree";
 import { cn } from "@/lib/utils";
 import { parseFiles } from "@/lib/parse-files";
 import { mergeTemplateFiles, DEFAULT_APP_CODE, BASE_TEMPLATE_FILES } from "@/lib/template";
@@ -27,7 +32,6 @@ import { memo, useCallback, useMemo, useState } from "react";
 import {
   SandpackProvider,
   SandpackPreview,
-  SandpackCodeEditor,
 } from "@codesandbox/sandpack-react";
 import {
   Code2Icon,
@@ -103,6 +107,71 @@ const SuggestionItem = memo(
 SuggestionItem.displayName = "SuggestionItem";
 
 // ============================================================================
+// File Tree Builder
+// ============================================================================
+
+interface TreeNode {
+  name: string;
+  path: string;
+  children?: TreeNode[];
+}
+
+function buildTree(paths: string[]): TreeNode[] {
+  const root: TreeNode[] = [];
+
+  for (const filePath of paths) {
+    const parts = filePath.replace(/^\//, "").split("/");
+    let current = root;
+    let currentPath = "";
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      currentPath += `/${part}`;
+      const isFile = i === parts.length - 1;
+
+      let existing = current.find((n) => n.name === part);
+      if (!existing) {
+        existing = { name: part, path: currentPath };
+        if (!isFile) existing.children = [];
+        current.push(existing);
+      }
+      if (!isFile && existing.children) {
+        current = existing.children;
+      }
+    }
+  }
+
+  // Sort: folders first, then files, alphabetical within each
+  const sortNodes = (nodes: TreeNode[]): TreeNode[] => {
+    return nodes.sort((a, b) => {
+      const aIsFolder = !!a.children;
+      const bIsFolder = !!b.children;
+      if (aIsFolder !== bIsFolder) return aIsFolder ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    }).map((n) => (n.children ? { ...n, children: sortNodes(n.children) } : n));
+  };
+
+  return sortNodes(root);
+}
+
+function FileTreeNodes({ paths }: { paths: string[] }) {
+  const tree = useMemo(() => buildTree(paths), [paths]);
+
+  const renderNode = (node: TreeNode) => {
+    if (node.children) {
+      return (
+        <FileTreeFolder key={node.path} path={node.path} name={node.name}>
+          {node.children.map(renderNode)}
+        </FileTreeFolder>
+      );
+    }
+    return <FileTreeFile key={node.path} path={node.path} name={node.name} />;
+  };
+
+  return <>{tree.map(renderNode)}</>;
+}
+
+// ============================================================================
 // Main Page
 // ============================================================================
 
@@ -135,6 +204,9 @@ export default function Home() {
   // Copy state
   const [copied, setCopied] = useState(false);
 
+  // Selected file in code view
+  const [selectedFile, setSelectedFile] = useState<string>("/App.tsx");
+
   // Error state
   const [error, setError] = useState<string | null>(null);
 
@@ -149,14 +221,31 @@ export default function Home() {
 
   const hasGeneratedCode = Object.keys(generatedFiles).length > 0;
 
-  const handleCopy = useCallback(() => {
-    const appCode = generatedFiles["/App.tsx"] || generatedFiles["App.tsx"];
-    if (appCode) {
-      navigator.clipboard.writeText(appCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+  // All files (template + generated) for the file tree
+  const allFiles = useMemo(() => {
+    const merged: Record<string, string> = {};
+    for (const [path, entry] of Object.entries(BASE_TEMPLATE_FILES)) {
+      merged[path] = typeof entry === "string" ? entry : entry.code;
     }
+    for (const [path, code] of Object.entries(generatedFiles)) {
+      const normalized = path.startsWith("/") ? path : `/${path}`;
+      merged[normalized] = code;
+    }
+    return merged;
   }, [generatedFiles]);
+
+  const selectedFileContent = allFiles[selectedFile] ?? "";
+
+  const handleCopy = useCallback(() => {
+    if (activePanel === "code" && selectedFileContent) {
+      navigator.clipboard.writeText(selectedFileContent);
+    } else {
+      const appCode = generatedFiles["/App.tsx"] || generatedFiles["App.tsx"];
+      if (appCode) navigator.clipboard.writeText(appCode);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }, [generatedFiles, activePanel, selectedFileContent]);
 
   // Handle sending a message
   const handleSend = useCallback(
@@ -712,12 +801,30 @@ export default function Home() {
                     </div>
                   </div>
                 ) : (
-                  <SandpackCodeEditor
-                    showLineNumbers
-                    showTabs
-                    style={{ height: "100%" }}
-                    readOnly
-                  />
+                  <div className="flex size-full">
+                    {/* File Tree Sidebar */}
+                    <div className="w-56 shrink-0 overflow-y-auto border-r bg-background">
+                      <FileTree
+                        className="rounded-none border-0"
+                        selectedPath={selectedFile}
+                        onSelect={setSelectedFile}
+                        defaultExpanded={new Set(["/src", "/components"])}
+                      >
+                        <FileTreeNodes paths={Object.keys(allFiles)} />
+                      </FileTree>
+                    </div>
+                    {/* Code Display */}
+                    <div className="flex flex-1 flex-col overflow-hidden">
+                      <div className="flex h-9 items-center border-b bg-muted/30 px-3">
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {selectedFile}
+                        </span>
+                      </div>
+                      <pre className="flex-1 overflow-auto p-4 font-mono text-sm leading-relaxed text-foreground">
+                        <code>{selectedFileContent}</code>
+                      </pre>
+                    </div>
+                  </div>
                 )}
               </div>
             </SandpackProvider>
