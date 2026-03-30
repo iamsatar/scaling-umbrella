@@ -27,14 +27,16 @@ import { CodeBlock } from "@/components/ai-elements/code-block";
 import { Terminal, TerminalContent } from "@/components/ai-elements/terminal";
 import { cn } from "@/lib/utils";
 import type { BundledLanguage } from "shiki";
-import { parseFiles } from "@/lib/parse-files";
+import { parseFiles, getCompleteFiles } from "@/lib/parse-files";
 import { mergeTemplateFiles, DEFAULT_APP_CODE, BASE_TEMPLATE_FILES } from "@/lib/template";
 import { nanoid } from "nanoid";
 import JSZip from "jszip";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   SandpackProvider,
   SandpackPreview,
+  useErrorMessage,
+  useSandpackNavigation,
 } from "@codesandbox/sandpack-react";
 import {
   Code2Icon,
@@ -55,6 +57,33 @@ import {
   LoaderIcon,
   TerminalSquareIcon,
 } from "lucide-react";
+
+// ============================================================================
+// Sandpack auto-refresh on error
+// ============================================================================
+
+function SandpackAutoRefresh() {
+  const error = useErrorMessage();
+  const { refresh } = useSandpackNavigation();
+  const retriesRef = useRef(0);
+  const prevErrorRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    // Skip syntax errors — those won't resolve on refresh
+    if (error && !error.includes("SyntaxError") && error !== prevErrorRef.current && retriesRef.current < 3) {
+      retriesRef.current += 1;
+      const timer = setTimeout(() => refresh(), 1500);
+      prevErrorRef.current = error;
+      return () => clearTimeout(timer);
+    }
+    if (!error) {
+      prevErrorRef.current = null;
+      retriesRef.current = 0;
+    }
+  }, [error, refresh]);
+
+  return null;
+}
 
 // ============================================================================
 // Types
@@ -338,10 +367,13 @@ export default function Home() {
             )
           );
 
-          // Parse files from streaming content
+          // Parse files from streaming content — only use complete files
           const parsed = parseFiles(fullContent);
-          if (Object.keys(parsed.files).length > 0) {
-            setGeneratedFiles(parsed.files);
+          const completeFiles = parsed.isPartial
+            ? getCompleteFiles(fullContent)
+            : parsed.files;
+          if (Object.keys(completeFiles).length > 0) {
+            setGeneratedFiles(completeFiles);
             setActivePanel("preview");
             // Show terminal output during build
             if (!showTerminal) setShowTerminal(true);
@@ -821,9 +853,16 @@ export default function Home() {
             </div>
           ) : (
             <SandpackProvider
-              template="vite-react-ts"
               files={sandpackFiles}
               theme="dark"
+              customSetup={{
+                entry: "/index.tsx",
+                dependencies: {
+                  react: "^19.0.0",
+                  "react-dom": "^19.0.0",
+                  "lucide-react": "^0.460.0",
+                },
+              }}
               options={{
                 activeFile: "/App.tsx",
                 visibleFiles: Object.keys(generatedFiles).map((p) =>
@@ -853,6 +892,7 @@ export default function Home() {
                         maxWidth: DEVICE_WIDTHS[deviceSize],
                       }}
                     >
+                      <SandpackAutoRefresh />
                       <SandpackPreview
                         showOpenInCodeSandbox={false}
                         showRefreshButton
@@ -874,7 +914,7 @@ export default function Home() {
                       </FileTree>
                     </div>
                     {/* Code Display */}
-                    <div className="flex flex-1 flex-col overflow-hidden">
+                    <div className="flex flex-1 flex-col overflow-auto">
                       <CodeBlock
                         className="flex-1 rounded-none border-0"
                         code={selectedFileContent}
