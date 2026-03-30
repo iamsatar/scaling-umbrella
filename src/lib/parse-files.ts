@@ -66,6 +66,21 @@ export function parseFiles(content: string): ParsedFiles {
   return { files, isPartial };
 }
 
+/**
+ * Returns only fully-closed code blocks (no partial/streaming file).
+ * Safe to feed to Sandpack mid-stream without syntax errors.
+ */
+export function getCompleteFiles(content: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  const re = new RegExp(COMPLETE_BLOCK_RE.source, "g");
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(content)) !== null) {
+    const filepath = normalizePath(match[1].trim());
+    files[filepath] = match[2];
+  }
+  return files;
+}
+
 /** Ensures path starts with / and lives under a reasonable location */
 function normalizePath(path: string): string {
   // Strip leading ./ or src/ prefix — Sandpack uses flat /filename paths
