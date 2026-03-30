@@ -66,7 +66,7 @@ body {
         include: ["."],
       },
       null,
-      2
+      2,
     ),
     hidden: true,
   },
@@ -81,7 +81,7 @@ body {
         main: "/index.tsx",
       },
       null,
-      2
+      2,
     ),
     hidden: true,
   },
@@ -103,7 +103,7 @@ export const DEFAULT_APP_CODE = `export default function App() {
 
 /** Merges AI-generated files into the base template */
 export function mergeTemplateFiles(
-  generatedFiles: Record<string, string>
+  generatedFiles: Record<string, string>,
 ): SandpackFiles {
   const merged: SandpackFiles = { ...BASE_TEMPLATE_FILES };
 
