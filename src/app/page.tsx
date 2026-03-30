@@ -39,6 +39,9 @@ import {
   MonitorIcon,
   TabletIcon,
   SmartphoneIcon,
+  HistoryIcon,
+  Undo2Icon,
+  ChevronRightIcon,
 } from "lucide-react";
 
 // ============================================================================
@@ -49,6 +52,13 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+}
+
+interface Version {
+  id: string;
+  prompt: string;
+  files: Record<string, string>;
+  timestamp: number;
 }
 
 type DeviceSize = "desktop" | "tablet" | "mobile";
@@ -104,6 +114,11 @@ export default function Home() {
   const [generatedFiles, setGeneratedFiles] = useState<
     Record<string, string>
   >({});
+
+  // Version history
+  const [versions, setVersions] = useState<Version[]>([]);
+  const [activeVersionId, setActiveVersionId] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
 
   // Panel toggle: "preview" | "code"
   const [activePanel, setActivePanel] = useState<"preview" | "code">(
@@ -200,10 +215,21 @@ export default function Home() {
           }
         }
 
-        // Final parse
+        // Final parse + save version
         const finalParsed = parseFiles(fullContent);
         if (Object.keys(finalParsed.files).length > 0) {
           setGeneratedFiles(finalParsed.files);
+          const versionId = nanoid();
+          setVersions((prev) => [
+            ...prev,
+            {
+              id: versionId,
+              prompt: text,
+              files: finalParsed.files,
+              timestamp: Date.now(),
+            },
+          ]);
+          setActiveVersionId(versionId);
         }
       } catch {
         setMessages((prev) =>
@@ -233,6 +259,26 @@ export default function Home() {
     []
   );
 
+  const handleRestoreVersion = useCallback(
+    (versionId: string) => {
+      const version = versions.find((v) => v.id === versionId);
+      if (version) {
+        setGeneratedFiles(version.files);
+        setActiveVersionId(versionId);
+      }
+    },
+    [versions]
+  );
+
+  const handleUndo = useCallback(() => {
+    const currentIdx = versions.findIndex((v) => v.id === activeVersionId);
+    if (currentIdx > 0) {
+      const prev = versions[currentIdx - 1];
+      setGeneratedFiles(prev.files);
+      setActiveVersionId(prev.id);
+    }
+  }, [versions, activeVersionId]);
+
   const handleDownload = useCallback(() => {
     if (!hasGeneratedCode) return;
     // Download App.tsx as the primary file
@@ -253,6 +299,9 @@ export default function Home() {
     setInputText("");
     setActivePanel("preview");
     setDeviceSize("desktop");
+    setVersions([]);
+    setActiveVersionId(null);
+    setShowHistory(false);
   }, []);
 
   return (
@@ -436,6 +485,36 @@ export default function Home() {
           {/* Actions */}
           {hasGeneratedCode && (
             <div className="flex items-center gap-1">
+              {versions.length > 1 && (
+                <>
+                  <button
+                    onClick={handleUndo}
+                    disabled={
+                      !activeVersionId ||
+                      versions.findIndex((v) => v.id === activeVersionId) === 0
+                    }
+                    className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40 disabled:pointer-events-none"
+                    title="Undo to previous version"
+                  >
+                    <Undo2Icon className="size-3.5" />
+                    Undo
+                  </button>
+                  <button
+                    onClick={() => setShowHistory((v) => !v)}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-colors hover:bg-secondary hover:text-foreground",
+                      showHistory
+                        ? "bg-secondary text-foreground"
+                        : "text-muted-foreground"
+                    )}
+                    title="Version history"
+                  >
+                    <HistoryIcon className="size-3.5" />
+                    History
+                  </button>
+                  <div className="mx-1 h-4 w-px bg-border" />
+                </>
+              )}
               <button
                 onClick={handleCopy}
                 className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
@@ -459,7 +538,59 @@ export default function Home() {
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-hidden">
+        <div className="flex flex-1 overflow-hidden">
+          {/* Version History Sidebar */}
+          {showHistory && versions.length > 0 && (
+            <div className="flex w-56 flex-col border-r bg-background">
+              <div className="flex h-10 items-center justify-between border-b px-3">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Version History
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {versions.length}
+                </span>
+              </div>
+              <div className="flex-1 overflow-y-auto">
+                {[...versions].reverse().map((version, idx) => (
+                  <button
+                    key={version.id}
+                    onClick={() => handleRestoreVersion(version.id)}
+                    className={cn(
+                      "flex w-full items-center gap-2 border-b px-3 py-2.5 text-left text-xs transition-colors hover:bg-secondary/50",
+                      activeVersionId === version.id &&
+                        "bg-secondary text-foreground"
+                    )}
+                  >
+                    <ChevronRightIcon
+                      className={cn(
+                        "size-3 shrink-0 transition-opacity",
+                        activeVersionId === version.id
+                          ? "opacity-100"
+                          : "opacity-0"
+                      )}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">
+                        v{versions.length - idx}
+                      </p>
+                      <p className="truncate text-muted-foreground">
+                        {version.prompt}
+                      </p>
+                      <p className="mt-0.5 text-muted-foreground/70">
+                        {new Date(version.timestamp).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Preview / Code */}
+          <div className="flex-1 overflow-hidden">
           {!hasGeneratedCode ? (
             <div className="flex size-full items-center justify-center text-muted-foreground">
               <div className="text-center">
@@ -511,6 +642,7 @@ export default function Home() {
               </div>
             </SandpackProvider>
           )}
+          </div>
         </div>
       </div>
     </div>
