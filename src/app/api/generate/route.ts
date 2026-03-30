@@ -83,9 +83,9 @@ export default function App() {
     });
   } catch (error) {
     console.error("Generate API error:", error);
-    return new Response(
-      JSON.stringify({ error: "Failed to generate" }),
-      { status: 500, headers: { "Content-Type": "application/json" } }
-    );
+    return new Response(JSON.stringify({ error: "Failed to generate" }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
   }
 }
