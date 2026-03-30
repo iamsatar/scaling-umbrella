@@ -20,8 +20,9 @@ import {
 import { Suggestion, Suggestions } from "@/components/ai-elements/suggestion";
 import { cn } from "@/lib/utils";
 import { parseFiles } from "@/lib/parse-files";
-import { mergeTemplateFiles, DEFAULT_APP_CODE } from "@/lib/template";
+import { mergeTemplateFiles, DEFAULT_APP_CODE, BASE_TEMPLATE_FILES } from "@/lib/template";
 import { nanoid } from "nanoid";
+import JSZip from "jszip";
 import { memo, useCallback, useMemo, useState } from "react";
 import {
   SandpackProvider,
@@ -312,16 +313,26 @@ export default function Home() {
     }
   }, [versions, activeVersionId]);
 
-  const handleDownload = useCallback(() => {
+  const handleDownload = useCallback(async () => {
     if (!hasGeneratedCode) return;
-    // Download App.tsx as the primary file
-    const appCode =
-      generatedFiles["/App.tsx"] || generatedFiles["App.tsx"] || "";
-    const blob = new Blob([appCode], { type: "text/plain" });
+    const zip = new JSZip();
+
+    // Add template files
+    for (const [path, entry] of Object.entries(BASE_TEMPLATE_FILES)) {
+      const code = typeof entry === "string" ? entry : entry.code;
+      zip.file(path.replace(/^\//, ""), code);
+    }
+
+    // Add generated files (overwrite template files if same path)
+    for (const [path, code] of Object.entries(generatedFiles)) {
+      zip.file(path.replace(/^\//, ""), code);
+    }
+
+    const blob = await zip.generateAsync({ type: "blob" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "App.tsx";
+    a.download = "ai-builder-project.zip";
     a.click();
     URL.revokeObjectURL(url);
   }, [generatedFiles, hasGeneratedCode]);
@@ -581,7 +592,7 @@ export default function Home() {
                 className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
               >
                 <DownloadIcon className="size-3.5" />
-                Download
+                Download ZIP
               </button>
             </div>
           )}
