@@ -28,6 +28,7 @@ root.render(
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI Builder Preview</title>
+    <script src="https://unpkg.com/@tailwindcss/browser@4"></script>
   </head>
   <body>
     <div id="root"></div>
@@ -36,9 +37,7 @@ root.render(
     hidden: true,
   },
   "/styles.css": {
-    code: `@import "tailwindcss";
-
-/* Base styles */
+    code: `/* Base styles */
 body {
   margin: 0;
   min-height: 100vh;
@@ -74,21 +73,10 @@ body {
   "/package.json": {
     code: JSON.stringify(
       {
-        scripts: {
-          dev: "vite",
-          start: "vite",
-          build: "vite build",
-        },
         dependencies: {
           react: "^19.0.0",
           "react-dom": "^19.0.0",
           "lucide-react": "^0.460.0",
-          tailwindcss: "^4.0.0",
-        },
-        devDependencies: {
-          "@types/react": "^19.0.0",
-          "@types/react-dom": "^19.0.0",
-          typescript: "^5.0.0",
         },
         main: "/index.tsx",
       },
