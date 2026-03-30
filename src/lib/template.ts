@@ -74,6 +74,11 @@ body {
   "/package.json": {
     code: JSON.stringify(
       {
+        scripts: {
+          dev: "vite",
+          start: "vite",
+          build: "vite build",
+        },
         dependencies: {
           react: "^19.0.0",
           "react-dom": "^19.0.0",
