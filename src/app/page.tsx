@@ -1,62 +1,65 @@
 "use client";
 
+import { CodeBlock } from "@/components/ai-elements/code-block";
 import {
-  Conversation,
-  ConversationContent,
-  ConversationScrollButton,
+    Conversation,
+    ConversationContent,
+    ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
 import {
-  Message,
-  MessageContent,
-  MessageResponse,
+    FileTree,
+    FileTreeFile,
+    FileTreeFolder,
+} from "@/components/ai-elements/file-tree";
+import {
+    Message,
+    MessageContent,
+    MessageResponse,
 } from "@/components/ai-elements/message";
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
 import {
-  PromptInput,
-  PromptInputFooter,
-  PromptInputSubmit,
-  PromptInputTextarea,
+    PromptInput,
+    PromptInputFooter,
+    PromptInputSubmit,
+    PromptInputTextarea,
 } from "@/components/ai-elements/prompt-input";
 import { Suggestion, Suggestions } from "@/components/ai-elements/suggestion";
-import {
-  FileTree,
-  FileTreeFile,
-  FileTreeFolder,
-} from "@/components/ai-elements/file-tree";
-import { CodeBlock } from "@/components/ai-elements/code-block";
 import { Terminal, TerminalContent } from "@/components/ai-elements/terminal";
+import { getCompleteFiles, parseFiles } from "@/lib/parse-files";
+import {
+    BASE_TEMPLATE_FILES,
+    mergeTemplateFiles
+} from "@/lib/template";
 import { cn } from "@/lib/utils";
-import type { BundledLanguage } from "shiki";
-import { parseFiles, getCompleteFiles } from "@/lib/parse-files";
-import { mergeTemplateFiles, DEFAULT_APP_CODE, BASE_TEMPLATE_FILES } from "@/lib/template";
-import { nanoid } from "nanoid";
-import JSZip from "jszip";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  SandpackProvider,
-  SandpackPreview,
-  useErrorMessage,
-  useSandpackNavigation,
+    SandpackPreview,
+    SandpackProvider,
+    useErrorMessage,
+    useSandpackNavigation,
 } from "@codesandbox/sandpack-react";
+import JSZip from "jszip";
 import {
-  Code2Icon,
-  EyeIcon,
-  SparklesIcon,
-  DownloadIcon,
-  CopyIcon,
-  CheckIcon,
-  RotateCcwIcon,
-  MonitorIcon,
-  TabletIcon,
-  SmartphoneIcon,
-  HistoryIcon,
-  Undo2Icon,
-  ChevronRightIcon,
-  AlertCircleIcon,
-  RefreshCwIcon,
-  LoaderIcon,
-  TerminalSquareIcon,
+    AlertCircleIcon,
+    CheckIcon,
+    ChevronRightIcon,
+    Code2Icon,
+    CopyIcon,
+    DownloadIcon,
+    EyeIcon,
+    HistoryIcon,
+    LoaderIcon,
+    MonitorIcon,
+    RefreshCwIcon,
+    RotateCcwIcon,
+    SmartphoneIcon,
+    SparklesIcon,
+    TabletIcon,
+    TerminalSquareIcon,
+    Undo2Icon,
 } from "lucide-react";
+import { nanoid } from "nanoid";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { BundledLanguage } from "shiki";
 
 // ============================================================================
 // Sandpack auto-refresh on error
@@ -70,7 +73,12 @@ function SandpackAutoRefresh() {
 
   useEffect(() => {
     // Skip syntax errors — those won't resolve on refresh
-    if (error && !error.includes("SyntaxError") && error !== prevErrorRef.current && retriesRef.current < 3) {
+    if (
+      error &&
+      !error.includes("SyntaxError") &&
+      error !== prevErrorRef.current &&
+      retriesRef.current < 3
+    ) {
       retriesRef.current += 1;
       const timer = setTimeout(() => refresh(), 1500);
       prevErrorRef.current = error;
@@ -132,10 +140,10 @@ const SuggestionItem = memo(
   }) => {
     const handleClick = useCallback(
       () => onSuggestionClick(text),
-      [onSuggestionClick, text]
+      [onSuggestionClick, text],
     );
     return <Suggestion onClick={handleClick} suggestion={text} />;
-  }
+  },
 );
 SuggestionItem.displayName = "SuggestionItem";
 
@@ -196,12 +204,14 @@ function buildTree(paths: string[]): TreeNode[] {
 
   // Sort: folders first, then files, alphabetical within each
   const sortNodes = (nodes: TreeNode[]): TreeNode[] => {
-    return nodes.sort((a, b) => {
-      const aIsFolder = !!a.children;
-      const bIsFolder = !!b.children;
-      if (aIsFolder !== bIsFolder) return aIsFolder ? -1 : 1;
-      return a.name.localeCompare(b.name);
-    }).map((n) => (n.children ? { ...n, children: sortNodes(n.children) } : n));
+    return nodes
+      .sort((a, b) => {
+        const aIsFolder = !!a.children;
+        const bIsFolder = !!b.children;
+        if (aIsFolder !== bIsFolder) return aIsFolder ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      })
+      .map((n) => (n.children ? { ...n, children: sortNodes(n.children) } : n));
   };
 
   return sortNodes(root);
@@ -233,13 +243,13 @@ export default function Home() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState("");
   const [status, setStatus] = useState<"ready" | "streaming" | "submitted">(
-    "ready"
+    "ready",
   );
 
   // Generated files from AI
-  const [generatedFiles, setGeneratedFiles] = useState<
-    Record<string, string>
-  >({});
+  const [generatedFiles, setGeneratedFiles] = useState<Record<string, string>>(
+    {},
+  );
 
   // Version history
   const [versions, setVersions] = useState<Version[]>([]);
@@ -247,9 +257,7 @@ export default function Home() {
   const [showHistory, setShowHistory] = useState(false);
 
   // Panel toggle: "preview" | "code"
-  const [activePanel, setActivePanel] = useState<"preview" | "code">(
-    "preview"
-  );
+  const [activePanel, setActivePanel] = useState<"preview" | "code">("preview");
 
   // Device size for responsive preview
   const [deviceSize, setDeviceSize] = useState<DeviceSize>("desktop");
@@ -274,7 +282,7 @@ export default function Home() {
   // Merge generated files with base template for Sandpack
   const sandpackFiles = useMemo(
     () => mergeTemplateFiles(generatedFiles),
-    [generatedFiles]
+    [generatedFiles],
   );
 
   const hasGeneratedCode = Object.keys(generatedFiles).length > 0;
@@ -363,8 +371,8 @@ export default function Home() {
           // Update message content as it streams
           setMessages((prev) =>
             prev.map((m) =>
-              m.id === assistantId ? { ...m, content: fullContent } : m
-            )
+              m.id === assistantId ? { ...m, content: fullContent } : m,
+            ),
           );
 
           // Parse files from streaming content — only use complete files
@@ -380,7 +388,10 @@ export default function Home() {
             setIsTerminalStreaming(true);
             setTerminalOutput(
               "\x1b[36m⠋\x1b[0m Bundling files...\n" +
-              Object.keys(parsed.files).map(f => `\x1b[36m  ${f}\x1b[0m`).join("\n") + "\n"
+                Object.keys(parsed.files)
+                  .map((f) => `\x1b[36m  ${f}\x1b[0m`)
+                  .join("\n") +
+                "\n",
             );
           }
         }
@@ -403,9 +414,7 @@ export default function Home() {
         }
 
         // Finalize terminal output
-        setTerminalOutput((prev) =>
-          prev + "\x1b[32m✓\x1b[0m Build complete\n"
-        );
+        setTerminalOutput((prev) => prev + "\x1b[32m✓\x1b[0m Build complete\n");
         setIsTerminalStreaming(false);
       } catch {
         setError("Failed to generate. Please try again.");
@@ -417,14 +426,14 @@ export default function Home() {
                   content:
                     "Sorry, there was an error generating your code. Please try again.",
                 }
-              : m
-          )
+              : m,
+          ),
         );
       } finally {
         setStatus("ready");
       }
     },
-    [messages, status]
+    [messages, status],
   );
 
   const handleRetry = useCallback(() => {
@@ -453,7 +462,7 @@ export default function Home() {
 
   const handleTextChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => setInputText(e.target.value),
-    []
+    [],
   );
 
   const handleRestoreVersion = useCallback(
@@ -464,7 +473,7 @@ export default function Home() {
         setActiveVersionId(versionId);
       }
     },
-    [versions]
+    [versions],
   );
 
   const handleUndo = useCallback(() => {
@@ -563,7 +572,7 @@ export default function Home() {
                       className={cn(
                         msg.role === "user"
                           ? "rounded-xl bg-secondary px-4 py-3"
-                          : ""
+                          : "",
                       )}
                     >
                       {msg.role === "assistant" ? (
@@ -609,10 +618,7 @@ export default function Home() {
                 </Suggestions>
               </div>
             )}
-            <PromptInput
-              className="rounded-xl border"
-              onSubmit={handleSend}
-            >
+            <PromptInput className="rounded-xl border" onSubmit={handleSend}>
               <PromptInputTextarea
                 className="min-h-[60px]"
                 onChange={handleTextChange}
@@ -645,7 +651,7 @@ export default function Home() {
                   "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
                   activePanel === "preview"
                     ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 <EyeIcon className="size-4" />
@@ -657,7 +663,7 @@ export default function Home() {
                   "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
                   activePanel === "code"
                     ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 <Code2Icon className="size-4" />
@@ -673,7 +679,7 @@ export default function Home() {
                   "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
                   showTerminal
                     ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 <TerminalSquareIcon className="size-4" />
@@ -690,7 +696,7 @@ export default function Home() {
                     "rounded-md p-1.5 transition-colors",
                     deviceSize === "desktop"
                       ? "bg-secondary text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                   title="Desktop"
                 >
@@ -702,7 +708,7 @@ export default function Home() {
                     "rounded-md p-1.5 transition-colors",
                     deviceSize === "tablet"
                       ? "bg-secondary text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                   title="Tablet"
                 >
@@ -714,7 +720,7 @@ export default function Home() {
                     "rounded-md p-1.5 transition-colors",
                     deviceSize === "mobile"
                       ? "bg-secondary text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                   title="Mobile"
                 >
@@ -747,7 +753,7 @@ export default function Home() {
                       "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-colors hover:bg-secondary hover:text-foreground",
                       showHistory
                         ? "bg-secondary text-foreground"
-                        : "text-muted-foreground"
+                        : "text-muted-foreground",
                     )}
                     title="Version history"
                   >
@@ -800,7 +806,7 @@ export default function Home() {
                     className={cn(
                       "flex w-full items-center gap-2 border-b px-3 py-2.5 text-left text-xs transition-colors hover:bg-secondary/50",
                       activeVersionId === version.id &&
-                        "bg-secondary text-foreground"
+                        "bg-secondary text-foreground",
                     )}
                   >
                     <ChevronRightIcon
@@ -808,7 +814,7 @@ export default function Home() {
                         "size-3 shrink-0 transition-opacity",
                         activeVersionId === version.id
                           ? "opacity-100"
-                          : "opacity-0"
+                          : "opacity-0",
                       )}
                     />
                     <div className="min-w-0 flex-1">
@@ -833,100 +839,100 @@ export default function Home() {
 
           {/* Preview / Code */}
           <div className="flex-1 overflow-hidden">
-          {!hasGeneratedCode ? (
-            <div className="flex size-full items-center justify-center text-muted-foreground">
-              <div className="text-center">
-                {status === "streaming" || status === "submitted" ? (
-                  <>
-                    <LoaderIcon className="mx-auto mb-3 size-10 animate-spin opacity-50" />
-                    <p className="text-lg font-medium">Generating...</p>
-                    <p className="text-sm">Building your website</p>
-                  </>
-                ) : (
-                  <>
-                    <SparklesIcon className="mx-auto mb-3 size-10 opacity-50" />
-                    <p className="text-lg font-medium">No preview yet</p>
-                    <p className="text-sm">Describe what you want to build</p>
-                  </>
-                )}
+            {!hasGeneratedCode ? (
+              <div className="flex size-full items-center justify-center text-muted-foreground">
+                <div className="text-center">
+                  {status === "streaming" || status === "submitted" ? (
+                    <>
+                      <LoaderIcon className="mx-auto mb-3 size-10 animate-spin opacity-50" />
+                      <p className="text-lg font-medium">Generating...</p>
+                      <p className="text-sm">Building your website</p>
+                    </>
+                  ) : (
+                    <>
+                      <SparklesIcon className="mx-auto mb-3 size-10 opacity-50" />
+                      <p className="text-lg font-medium">No preview yet</p>
+                      <p className="text-sm">Describe what you want to build</p>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          ) : (
-            <SandpackProvider
-              files={sandpackFiles}
-              theme="dark"
-              customSetup={{
-                entry: "/index.tsx",
-                dependencies: {
-                  react: "^19.0.0",
-                  "react-dom": "^19.0.0",
-                  "lucide-react": "^0.460.0",
-                },
-              }}
-              options={{
-                activeFile: "/App.tsx",
-                visibleFiles: Object.keys(generatedFiles).map((p) =>
-                  p.startsWith("/") ? p : `/${p}`
-                ),
-              }}
-            >
-              <div className="relative flex size-full flex-col">
-                {/* Streaming overlay */}
-                {status === "streaming" && (
-                  <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-2 bg-primary/90 px-3 py-1.5">
-                    <LoaderIcon className="size-3.5 animate-spin text-primary-foreground" />
-                    <span className="text-xs font-medium text-primary-foreground">
-                      Updating preview...
-                    </span>
-                  </div>
-                )}
-                {activePanel === "preview" ? (
-                  <div className="flex flex-1 items-start justify-center overflow-auto bg-muted/30 p-4">
-                    <div
-                      className={cn(
-                        "h-full overflow-hidden rounded-lg border bg-white shadow-sm transition-all duration-300",
-                        deviceSize === "desktop" && "w-full",
-                        deviceSize !== "desktop" && "mx-auto"
-                      )}
-                      style={{
-                        maxWidth: DEVICE_WIDTHS[deviceSize],
-                      }}
-                    >
-                      <SandpackAutoRefresh />
-                      <SandpackPreview
-                        showOpenInCodeSandbox={false}
-                        showRefreshButton
-                        style={{ height: "100%" }}
-                      />
+            ) : (
+              <SandpackProvider
+                files={sandpackFiles}
+                theme="dark"
+                customSetup={{
+                  entry: "/index.tsx",
+                  dependencies: {
+                    react: "^19.0.0",
+                    "react-dom": "^19.0.0",
+                    "lucide-react": "^0.460.0",
+                  },
+                }}
+                options={{
+                  activeFile: "/App.tsx",
+                  visibleFiles: Object.keys(generatedFiles).map((p) =>
+                    p.startsWith("/") ? p : `/${p}`,
+                  ),
+                }}
+              >
+                <div className="relative flex size-full flex-col">
+                  {/* Streaming overlay */}
+                  {status === "streaming" && (
+                    <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-2 bg-primary/90 px-3 py-1.5">
+                      <LoaderIcon className="size-3.5 animate-spin text-primary-foreground" />
+                      <span className="text-xs font-medium text-primary-foreground">
+                        Updating preview...
+                      </span>
                     </div>
-                  </div>
-                ) : (
-                  <div className="flex size-full">
-                    {/* File Tree Sidebar */}
-                    <div className="w-56 shrink-0 overflow-y-auto border-r bg-background">
-                      <FileTree
-                        className="rounded-none border-0"
-                        selectedPath={selectedFile}
-                        onSelect={setSelectedFile}
-                        defaultExpanded={new Set(["/src", "/components"])}
+                  )}
+                  {activePanel === "preview" ? (
+                    <div className="flex flex-1 items-start justify-center overflow-auto bg-muted/30 p-4">
+                      <div
+                        className={cn(
+                          "h-full overflow-hidden rounded-lg border bg-white shadow-sm transition-all duration-300",
+                          deviceSize === "desktop" && "w-full",
+                          deviceSize !== "desktop" && "mx-auto",
+                        )}
+                        style={{
+                          maxWidth: DEVICE_WIDTHS[deviceSize],
+                        }}
                       >
-                        <FileTreeNodes paths={Object.keys(allFiles)} />
-                      </FileTree>
+                        <SandpackAutoRefresh />
+                        <SandpackPreview
+                          showOpenInCodeSandbox={false}
+                          showRefreshButton
+                          style={{ height: "100%" }}
+                        />
+                      </div>
                     </div>
-                    {/* Code Display */}
-                    <div className="flex flex-1 flex-col overflow-auto">
-                      <CodeBlock
-                        className="flex-1 rounded-none border-0"
-                        code={selectedFileContent}
-                        language={getLanguage(selectedFile)}
-                        showLineNumbers
-                      />
+                  ) : (
+                    <div className="flex size-full">
+                      {/* File Tree Sidebar */}
+                      <div className="w-56 shrink-0 overflow-y-auto border-r bg-background">
+                        <FileTree
+                          className="rounded-none border-0"
+                          selectedPath={selectedFile}
+                          onSelect={setSelectedFile}
+                          defaultExpanded={new Set(["/src", "/components"])}
+                        >
+                          <FileTreeNodes paths={Object.keys(allFiles)} />
+                        </FileTree>
+                      </div>
+                      {/* Code Display */}
+                      <div className="flex flex-1 flex-col overflow-auto">
+                        <CodeBlock
+                          className="flex-1 rounded-none border-0"
+                          code={selectedFileContent}
+                          language={getLanguage(selectedFile)}
+                          showLineNumbers
+                        />
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
-            </SandpackProvider>
-          )}
+                  )}
+                </div>
+              </SandpackProvider>
+            )}
           </div>
         </div>
 
