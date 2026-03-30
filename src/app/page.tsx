@@ -42,6 +42,9 @@ import {
   HistoryIcon,
   Undo2Icon,
   ChevronRightIcon,
+  AlertCircleIcon,
+  RefreshCwIcon,
+  LoaderIcon,
 } from "lucide-react";
 
 // ============================================================================
@@ -131,6 +134,12 @@ export default function Home() {
   // Copy state
   const [copied, setCopied] = useState(false);
 
+  // Error state
+  const [error, setError] = useState<string | null>(null);
+
+  // Last prompt for retry
+  const [lastPrompt, setLastPrompt] = useState<string | null>(null);
+
   // Merge generated files with base template for Sandpack
   const sandpackFiles = useMemo(
     () => mergeTemplateFiles(generatedFiles),
@@ -153,6 +162,9 @@ export default function Home() {
     async (promptMessage: PromptInputMessage) => {
       const text = promptMessage.text?.trim();
       if (!text || status !== "ready") return;
+
+      setError(null);
+      setLastPrompt(text);
 
       const userMsg: ChatMessage = {
         id: nanoid(),
@@ -232,6 +244,7 @@ export default function Home() {
           setActiveVersionId(versionId);
         }
       } catch {
+        setError("Failed to generate. Please try again.");
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
@@ -249,6 +262,26 @@ export default function Home() {
     },
     [messages, status]
   );
+
+  const handleRetry = useCallback(() => {
+    if (lastPrompt && status === "ready") {
+      // Remove the last failed assistant message
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        if (last?.role === "assistant" && last.content.startsWith("Sorry,")) {
+          const withoutLast = prev.slice(0, -1);
+          // Also remove the user message that triggered it
+          if (withoutLast[withoutLast.length - 1]?.role === "user") {
+            return withoutLast.slice(0, -1);
+          }
+          return withoutLast;
+        }
+        return prev;
+      });
+      setError(null);
+      handleSend({ text: lastPrompt });
+    }
+  }, [lastPrompt, status, handleSend]);
 
   const handleSuggestionClick = useCallback((suggestion: string) => {
     setInputText(suggestion);
@@ -302,6 +335,8 @@ export default function Home() {
     setVersions([]);
     setActiveVersionId(null);
     setShowHistory(false);
+    setError(null);
+    setLastPrompt(null);
   }, []);
 
   return (
@@ -366,6 +401,21 @@ export default function Home() {
               </ConversationContent>
               <ConversationScrollButton />
             </Conversation>
+          )}
+
+          {/* Error Banner */}
+          {error && (
+            <div className="flex items-center gap-2 border-t bg-destructive/10 px-4 py-2.5">
+              <AlertCircleIcon className="size-4 shrink-0 text-destructive" />
+              <p className="flex-1 text-xs text-destructive">{error}</p>
+              <button
+                onClick={handleRetry}
+                className="flex items-center gap-1 rounded-md bg-destructive/20 px-2.5 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/30"
+              >
+                <RefreshCwIcon className="size-3" />
+                Retry
+              </button>
+            </div>
           )}
 
           {/* Input Area */}
@@ -594,9 +644,19 @@ export default function Home() {
           {!hasGeneratedCode ? (
             <div className="flex size-full items-center justify-center text-muted-foreground">
               <div className="text-center">
-                <SparklesIcon className="mx-auto mb-3 size-10 opacity-50" />
-                <p className="text-lg font-medium">No preview yet</p>
-                <p className="text-sm">Describe what you want to build</p>
+                {status === "streaming" || status === "submitted" ? (
+                  <>
+                    <LoaderIcon className="mx-auto mb-3 size-10 animate-spin opacity-50" />
+                    <p className="text-lg font-medium">Generating...</p>
+                    <p className="text-sm">Building your website</p>
+                  </>
+                ) : (
+                  <>
+                    <SparklesIcon className="mx-auto mb-3 size-10 opacity-50" />
+                    <p className="text-lg font-medium">No preview yet</p>
+                    <p className="text-sm">Describe what you want to build</p>
+                  </>
+                )}
               </div>
             </div>
           ) : (
@@ -611,7 +671,16 @@ export default function Home() {
                 ),
               }}
             >
-              <div className="flex size-full flex-col">
+              <div className="relative flex size-full flex-col">
+                {/* Streaming overlay */}
+                {status === "streaming" && (
+                  <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-2 bg-primary/90 px-3 py-1.5">
+                    <LoaderIcon className="size-3.5 animate-spin text-primary-foreground" />
+                    <span className="text-xs font-medium text-primary-foreground">
+                      Updating preview...
+                    </span>
+                  </div>
+                )}
                 {activePanel === "preview" ? (
                   <div className="flex flex-1 items-start justify-center overflow-auto bg-muted/30 p-4">
                     <div
