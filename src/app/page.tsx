@@ -23,7 +23,10 @@ import {
   FileTreeFile,
   FileTreeFolder,
 } from "@/components/ai-elements/file-tree";
+import { CodeBlock } from "@/components/ai-elements/code-block";
+import { Terminal, TerminalContent } from "@/components/ai-elements/terminal";
 import { cn } from "@/lib/utils";
+import type { BundledLanguage } from "shiki";
 import { parseFiles } from "@/lib/parse-files";
 import { mergeTemplateFiles, DEFAULT_APP_CODE, BASE_TEMPLATE_FILES } from "@/lib/template";
 import { nanoid } from "nanoid";
@@ -50,6 +53,7 @@ import {
   AlertCircleIcon,
   RefreshCwIcon,
   LoaderIcon,
+  TerminalSquareIcon,
 } from "lucide-react";
 
 // ============================================================================
@@ -105,6 +109,26 @@ const SuggestionItem = memo(
   }
 );
 SuggestionItem.displayName = "SuggestionItem";
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+const EXT_TO_LANG: Record<string, BundledLanguage> = {
+  tsx: "tsx",
+  ts: "typescript",
+  jsx: "jsx",
+  js: "javascript",
+  css: "css",
+  html: "html",
+  json: "json",
+  md: "markdown",
+};
+
+function getLanguage(path: string): BundledLanguage {
+  const ext = path.split(".").pop() ?? "";
+  return EXT_TO_LANG[ext] ?? "text";
+}
 
 // ============================================================================
 // File Tree Builder
@@ -213,6 +237,11 @@ export default function Home() {
   // Last prompt for retry
   const [lastPrompt, setLastPrompt] = useState<string | null>(null);
 
+  // Terminal state
+  const [showTerminal, setShowTerminal] = useState(false);
+  const [terminalOutput, setTerminalOutput] = useState("");
+  const [isTerminalStreaming, setIsTerminalStreaming] = useState(false);
+
   // Merge generated files with base template for Sandpack
   const sandpackFiles = useMemo(
     () => mergeTemplateFiles(generatedFiles),
@@ -314,6 +343,13 @@ export default function Home() {
           if (Object.keys(parsed.files).length > 0) {
             setGeneratedFiles(parsed.files);
             setActivePanel("preview");
+            // Show terminal output during build
+            if (!showTerminal) setShowTerminal(true);
+            setIsTerminalStreaming(true);
+            setTerminalOutput(
+              "\x1b[36m⠋\x1b[0m Bundling files...\n" +
+              Object.keys(parsed.files).map(f => `\x1b[36m  ${f}\x1b[0m`).join("\n") + "\n"
+            );
           }
         }
 
@@ -333,6 +369,12 @@ export default function Home() {
           ]);
           setActiveVersionId(versionId);
         }
+
+        // Finalize terminal output
+        setTerminalOutput((prev) =>
+          prev + "\x1b[32m✓\x1b[0m Build complete\n"
+        );
+        setIsTerminalStreaming(false);
       } catch {
         setError("Failed to generate. Please try again.");
         setMessages((prev) =>
@@ -437,6 +479,8 @@ export default function Home() {
     setShowHistory(false);
     setError(null);
     setLastPrompt(null);
+    setShowTerminal(false);
+    setTerminalOutput("");
   }, []);
 
   return (
@@ -588,6 +632,22 @@ export default function Home() {
                 Code
               </button>
             </div>
+
+            {/* Terminal Toggle */}
+            {hasGeneratedCode && (
+              <button
+                onClick={() => setShowTerminal((v) => !v)}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                  showTerminal
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <TerminalSquareIcon className="size-4" />
+                Terminal
+              </button>
+            )}
 
             {/* Device Size Toggle (only when preview is active) */}
             {activePanel === "preview" && (
@@ -815,14 +875,12 @@ export default function Home() {
                     </div>
                     {/* Code Display */}
                     <div className="flex flex-1 flex-col overflow-hidden">
-                      <div className="flex h-9 items-center border-b bg-muted/30 px-3">
-                        <span className="font-mono text-xs text-muted-foreground">
-                          {selectedFile}
-                        </span>
-                      </div>
-                      <pre className="flex-1 overflow-auto p-4 font-mono text-sm leading-relaxed text-foreground">
-                        <code>{selectedFileContent}</code>
-                      </pre>
+                      <CodeBlock
+                        className="flex-1 rounded-none border-0"
+                        code={selectedFileContent}
+                        language={getLanguage(selectedFile)}
+                        showLineNumbers
+                      />
                     </div>
                   </div>
                 )}
@@ -831,6 +889,18 @@ export default function Home() {
           )}
           </div>
         </div>
+
+        {/* Terminal Panel */}
+        {showTerminal && (
+          <Terminal
+            className="h-48 shrink-0 rounded-none border-x-0 border-b-0"
+            isStreaming={isTerminalStreaming}
+            output={terminalOutput}
+            onClear={() => setTerminalOutput("")}
+          >
+            <TerminalContent className="max-h-full" />
+          </Terminal>
+        )}
       </div>
     </div>
   );
