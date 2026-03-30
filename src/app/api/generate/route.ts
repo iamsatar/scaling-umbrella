@@ -29,7 +29,7 @@ Rules:
 - Use TypeScript (.tsx) for all React components
 - Use Tailwind CSS utility classes for ALL styling — no inline styles, no CSS modules
 - You may create additional component files (e.g. \`\`\`tsx:components/Header.tsx) and import them in App.tsx
-- If you need custom CSS beyond Tailwind, output it as \`\`\`css:styles.css
+- If you need custom CSS beyond Tailwind, output it as \`\`\`css:styles.css — do NOT include @import "tailwindcss" (Tailwind is loaded via CDN)
 - Use lucide-react for icons (already available): import { IconName } from "lucide-react"
 - Use modern React patterns: function components, hooks, TypeScript interfaces
 - Make all designs responsive (mobile-first)
